@@ -3201,12 +3201,12 @@
       {
         "id": 226,
         "symbol": "CMF1",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 223,
         "symbol": "CMF2",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 724,
@@ -3224,16 +3224,6 @@
         "can_trade": true
       },
       {
-        "id": 662,
-        "symbol": "ELIS",
-        "can_trade": true
-      },
-      {
-        "id": 684,
-        "symbol": "GASY",
-        "can_trade": true
-      },
-      {
         "id": 660,
         "symbol": "GBIMESY2",
         "can_trade": true
@@ -3246,11 +3236,16 @@
       {
         "id": 234,
         "symbol": "GIMES1",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 639,
         "symbol": "GSY",
+        "can_trade": true
+      },
+      {
+        "id": 684,
+        "symbol": "GSYA",
         "can_trade": true
       },
       {
@@ -3286,7 +3281,7 @@
       {
         "id": 230,
         "symbol": "LEMF",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 700,
@@ -3301,7 +3296,7 @@
       {
         "id": 357,
         "symbol": "LVF1",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 332,
@@ -3341,7 +3336,7 @@
       {
         "id": 355,
         "symbol": "NBF1",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 225,
@@ -3356,7 +3351,7 @@
       {
         "id": 232,
         "symbol": "NEF",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 346,
@@ -3381,7 +3376,7 @@
       {
         "id": 231,
         "symbol": "NIBLPF",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 344,
@@ -3396,7 +3391,7 @@
       {
         "id": 345,
         "symbol": "NIBSF1",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 210,
@@ -3414,6 +3409,11 @@
         "can_trade": true
       },
       {
+        "id": 662,
+        "symbol": "NICELIS",
+        "can_trade": true
+      },
+      {
         "id": 264,
         "symbol": "NICFC",
         "can_trade": true
@@ -3421,7 +3421,7 @@
       {
         "id": 227,
         "symbol": "NICGF",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 343,
@@ -3436,12 +3436,12 @@
       {
         "id": 221,
         "symbol": "NMB50",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 233,
         "symbol": "NMBHF1",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 645,
@@ -3456,7 +3456,7 @@
       {
         "id": 335,
         "symbol": "NMBSF1",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 336,
@@ -3511,7 +3511,7 @@
       {
         "id": 228,
         "symbol": "SAEF",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 698,
@@ -3561,7 +3561,7 @@
       {
         "id": 356,
         "symbol": "SIGS1",
-        "can_trade": true
+        "can_trade": false
       },
       {
         "id": 224,
