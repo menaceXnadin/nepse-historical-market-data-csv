@@ -43,7 +43,21 @@ One row per company per reported quarter. Fiscal years use the Nepali calendar
 | Identity | `stock_id`, `stock_name`, `symbol`, `sector`, `fiscal_year`, `quarter` |
 | Per share / ratios | `eps`, `dps`, `roe`, `roa`, `pe_ratio`, `growth_rate`, `close` |
 | Balance sheet | `paidup_capital`, `reserve_surplus`, `net_worth`, `total_equity`, `total_assets`, `deposit`, `investments`, `total_currentassets`, `total_currentliabilities` |
-| Income statement | `operating_income`, `operating_expenses`, `administrative_expenses`, `depreciation`, `financial_expenses`, `net_profit` |
+| Income statement | `operating_income`, `operating_expenses`, `administrative_expenses`, `depreciation`, `financial_expenses`, `net_profit`, `net_interest_income`, `operating_profit`, `distributable_profit` |
+| Banks and lenders | `loan`, `npl` (bad loans, %), `capital_fund_to_rwa`, `cd_ratio`, `cost_of_fund`, `base_rate`, `interest_spread` |
+| Status and timing | `is_delisted`, `published_date` |
+
+Delisted and merged companies are included where Chukul still has their
+reports, marked by `is_delisted`. This is their status today, not at the time of
+the report. Not every past company is there.
+
+`published_date` is the day Chukul announced the report. It is blank when no
+announcement was found, which includes nearly everything before January 2023.
+Don't treat a blank as "published at quarter end": reports usually come out about
+a month later.
+
+`close` and `pe_ratio` are based on a later price than the report's own quarter,
+so don't use them as history.
 
 Mutual funds, promoter shares and debentures are excluded. The natural key is
 `(stock_id, fiscal_year, quarter)`; if a company republishes a corrected report,

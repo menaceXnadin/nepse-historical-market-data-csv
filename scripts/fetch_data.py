@@ -4,6 +4,7 @@ import httpx
 import json
 import csv
 import logging
+import re
 import tempfile
 from datetime import datetime, timedelta, timezone
 import os
@@ -29,6 +30,15 @@ SECTOR_CACHE = 'data/sector.json'
 # Refuse to overwrite data/quarterly_reports.csv unless the new fetch has at
 # least this fraction of the rows the existing file already holds.
 MIN_REPORT_COVERAGE = 0.9
+
+# Chukul's announcement feed (newest first, 20 items a page) is where report
+# publication dates come from. The first run reads all of it; later runs only
+# need the newest pages because known dates are carried forward from the CSV.
+REPORT_FEED_URL = "https://chukul.com/api/report/v2/"
+REPORT_FEED_RECENT_PAGES = 25
+# A feed item this long after the quarter ended is more likely mislabelled than
+# late, so its date is left blank rather than guessed.
+MAX_REPORT_LAG_DAYS = 180
 
 os.makedirs('data/stock/adjusted', exist_ok=True)
 os.makedirs('data/stock/unadjusted', exist_ok=True)
@@ -323,9 +333,90 @@ async def fetch_quarterly_report(client, stock_id, stock_name):
             return []
 
 
+# Approximate last day of each Nepali fiscal quarter: (year offset, month, day).
+QUARTER_ENDS = {"q1": (0, 10, 17), "q2": (1, 1, 14), "q3": (1, 4, 13), "q4": (1, 7, 16)}
+QUARTER_WORDS = {
+    "1st": "q1", "first": "q1", "2nd": "q2", "second": "q2",
+    "3rd": "q3", "third": "q3", "4th": "q4", "fourth": "q4",
+}
+
+
+def parse_report_announcement(item):
+    """Announcement -> ((symbol, fiscal_year, quarter), "YYYY-MM-DD"), or None.
+
+    Only items that name both the quarter and the fiscal year are used.
+    """
+    text = f"{item.get('title') or ''} {item.get('message') or ''}"
+    quarter = re.search(r"\b(1st|2nd|3rd|4th|first|second|third|fourth)[\s-]+quarter\b", text, re.I)
+    year = re.search(r"fiscal year\s+20(\d\d)/(?:20|0)?(\d\d)\b", text, re.I)
+    symbol = item.get("symbol")
+    if not (quarter and year and symbol) or int(year[2]) != (int(year[1]) + 1) % 100:
+        return None
+    q = QUARTER_WORDS[quarter[1].lower()]
+    # The later of the stated date and the posting time, so a date is never
+    # earlier than the moment the item was visible.
+    published = max((item.get("date") or "")[:10], (item.get("created_at") or "")[:10])
+    try:
+        offset, month, day = QUARTER_ENDS[q]
+        quarter_end = datetime(2000 + int(year[1]) - 57 + offset, month, day)
+        lag = (datetime.strptime(published, "%Y-%m-%d") - quarter_end).days
+    except ValueError:
+        return None
+    if not 0 <= lag <= MAX_REPORT_LAG_DAYS:
+        return None
+    return (symbol, f"0{year[1]}/0{year[2]}", q), published
+
+
+async def fetch_report_dates(client, full):
+    """Publication dates from the feed: {(symbol, fiscal_year, quarter): date}.
+
+    Returns {} if any page fails. The feed is only read in full while the CSV has
+    no dates at all, so accepting a partial read would leave permanent gaps.
+    """
+    async def fetch_page(page):
+        async with semaphore_reports:
+            response = await client.get(REPORT_FEED_URL, params={"page": page}, timeout=30.0)
+            response.raise_for_status()
+            return response.json()
+
+    try:
+        first = await fetch_page(1)
+        last_page = first["last_page"] if full else min(first["last_page"], REPORT_FEED_RECENT_PAGES)
+        pages = [first, *await asyncio.gather(*(fetch_page(n) for n in range(2, last_page + 1)))]
+        parsed = [parse_report_announcement(item) for page in pages for item in page["results"]]
+    except Exception as exc:
+        log.warning("  Report dates not updated this run (%s: %s)", type(exc).__name__, exc)
+        return {}
+
+    dates = {}
+    for key, published in filter(None, parsed):
+        dates[key] = min(published, dates.get(key, published))
+    return dates
+
+
+def merge_reports(fetched, previous, dates):
+    """Fetched reports plus previous rows the source did not return this time.
+
+    A date already in the CSV is kept: the first one seen is the one that counts.
+    """
+    def key(r):
+        return (str(r.get("stock_id")), r.get("fiscal_year"), r.get("quarter"))
+
+    known = {key(r): r["published_date"] for r in previous if r.get("published_date")}
+    fetched_keys = {key(r) for r in fetched}
+    merged = fetched + [r for r in previous if key(r) not in fetched_keys]
+    for r in merged:
+        r["published_date"] = known.get(key(r)) or dates.get(
+            (r.get("symbol"), r.get("fiscal_year"), r.get("quarter")), ""
+        )
+    return merged
+
+
 async def fetch_all_quarterly_reports():
     """
-    Fetch quarterly reports for all active stocks and save to CSV.
+    Fetch quarterly reports for all stocks and save to CSV.
+    Delisted and merged companies are included: leaving them out would make any
+    study of past results see only the survivors.
     Excludes sectors 13, 14, 15 (mutual funds, promoter shares, debentures).
     """
     print("\n" + "=" * 80)
@@ -347,21 +438,18 @@ async def fetch_all_quarterly_reports():
             
             # Filter stocks
             EXCLUDED_SECTORS = {13, 14, 15}
-            active_stocks = [
-                s for s in stocks 
-                if not s.get("is_delisted", False) 
-                and s.get("sector") not in EXCLUDED_SECTORS
-            ]
+            companies = [s for s in stocks if s.get("sector") not in EXCLUDED_SECTORS]
             
-            excluded_count = len(stocks) - len(active_stocks)
-            print(f"Active stocks (excluding delisted & sectors 13/14/15): {len(active_stocks)}")
+            excluded_count = len(stocks) - len(companies)
+            delisted_count = sum(bool(s.get("is_delisted")) for s in companies)
+            print(f"Companies (excluding sectors 13/14/15): {len(companies)}, of which delisted: {delisted_count}")
             print(f"Excluded: {excluded_count} (debentures, bonds, promoter shares, mutual funds)")
             print("\nFetching quarterly reports...")
             
             # Fetch reports for all stocks
             tasks = [
                 fetch_quarterly_report(client, stock["id"], stock["name"])
-                for stock in active_stocks
+                for stock in companies
             ]
             results = await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -395,14 +483,13 @@ async def fetch_all_quarterly_reports():
             # so overwriting it with a partial fetch is unrecoverable. Previously
             # a soft block from Chukul (HTTP 200 + empty body for most stocks)
             # silently replaced 6,618 rows with whatever survived.
-            previous_count = 0
+            # An unreadable existing file raises here, which leaves it untouched.
+            previous = []
             output_file = "data/quarterly_reports.csv"
             if os.path.exists(output_file):
-                try:
-                    with open(output_file, newline='', encoding='utf-8') as f:
-                        previous_count = max(0, sum(1 for _ in f) - 1)
-                except OSError as exc:
-                    log.warning("Could not count existing rows in %s (%s)", output_file, exc)
+                with open(output_file, newline='', encoding='utf-8') as f:
+                    previous = list(csv.DictReader(f))
+            previous_count = len(previous)
 
             min_expected = int(previous_count * MIN_REPORT_COVERAGE)
             if previous_count and len(all_reports) < min_expected:
@@ -414,20 +501,30 @@ async def fetch_all_quarterly_reports():
                     f"persists check the warnings above."
                 )
                 return
+
+            has_dates = any(r.get("published_date") for r in previous)
+            dates = await fetch_report_dates(client, full=not has_dates)
+            all_reports = merge_reports(all_reports, previous, dates)
+            dated = sum(bool(r["published_date"]) for r in all_reports)
+            print(f"Reports with a publication date: {dated} of {len(all_reports)}")
             
-            # Define columns for CSV (ML-relevant only)
+            # Define columns for CSV (ML-relevant only). New ones go at the end so
+            # existing column positions never move.
             columns = [
                 "stock_id", "stock_name", "symbol", "sector", "fiscal_year", "quarter",
                 "eps", "dps", "net_worth", "roe", "roa", "pe_ratio", "paidup_capital",
                 "reserve_surplus", "total_equity", "total_assets", "deposit", "investments",
                 "total_currentassets", "total_currentliabilities", "operating_income",
                 "operating_expenses", "administrative_expenses", "depreciation",
-                "financial_expenses", "net_profit", "growth_rate", "close"
+                "financial_expenses", "net_profit", "growth_rate", "close",
+                "loan", "npl", "capital_fund_to_rwa", "cd_ratio", "cost_of_fund", "base_rate",
+                "interest_spread", "net_interest_income", "operating_profit",
+                "distributable_profit", "is_delisted", "published_date"
             ]
             
             # Sort reports
             all_reports.sort(key=lambda x: (
-                x.get("stock_id", 0),
+                int(x.get("stock_id") or 0),
                 x.get("fiscal_year", ""),
                 x.get("quarter", "")
             ))
